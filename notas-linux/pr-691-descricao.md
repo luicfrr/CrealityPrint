@@ -25,6 +25,6 @@ A small helper, `set_calib_dialog_max_size(dlg, width_dip, height_dip)`, replace
 
 ## Testing
 
-Built on Fedora 45, GNOME 50, Flatpak, on the 7.3.3 sources. `calib_dlg.cpp` is identical on the current `master`. The clipping was seen on the PA Calibration and Max volumetric speed test dialogs. The build with this change is installed, but the dialogs have not yet been checked visually with it; I will update this section after checking them.
+Built on Fedora 45, GNOME 50, Flatpak, on the 7.3.3 sources. `calib_dlg.cpp` is identical on the current `master`. The clipping was seen on the PA Calibration and Max volumetric speed test dialogs. With this change, the PA Calibration dialog opens at the height of its content in dark mode. It shows all of its rows (Start PA, End PA, PA step, Hot Plate Template) and the OK button, which were cut off before. The other dialogs use the same helper; the Max volumetric speed test was not re-checked separately.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
