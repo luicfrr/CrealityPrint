@@ -2697,8 +2697,15 @@ High_Flowrate_Dlg::High_Flowrate_Dlg(wxWindow* parent, wxWindowID id, Plater* pl
     SetFont(wxGetApp().normal_font());
     SetBackgroundColour(*wxWHITE);
     this->SetSize(wxSize(FromDIP(559), FromDIP(507)));
+#ifdef __WXGTK__
+    // The GTK frame and controls are taller than the fixed 507 DIP allow, which cut off the Confirm / Cancel
+    // buttons. Fix only the width there and let Fit() size the height to the content.
+    this->SetMinSize(wxSize(FromDIP(559), wxDefaultCoord));
+    this->SetMaxSize(wxSize(FromDIP(559), wxDefaultCoord));
+#else
     this->SetMinSize(wxSize(FromDIP(559), FromDIP(507)));
     this->SetMaxSize(wxSize(FromDIP(559), FromDIP(507)));
+#endif
 
     wxSize btnSize = wxSize(FromDIP(144), FromDIP(115));
     m_btn0         = new ImgBtn(this, wxEmptyString, "calib_-20", wxDefaultPosition, btnSize, wxTE_PROCESS_ENTER);
@@ -2797,6 +2804,9 @@ High_Flowrate_Dlg::High_Flowrate_Dlg(wxWindow* parent, wxWindowID id, Plater* pl
     buttonsSizer->Add(cancelButton);
     v_sizer->AddSpacer(FromDIP(15));
     v_sizer->Add(buttonsSizer, 1, wxALL | wxALIGN_CENTRE_HORIZONTAL, 0);
+#ifdef __WXGTK__
+    v_sizer->AddSpacer(FromDIP(20));
+#endif
     set_selected_option(0);
 
 
