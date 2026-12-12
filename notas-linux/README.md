@@ -17,6 +17,7 @@ Este branch (`linux-dev`) parte de `fix/linux-gnome-and-project-presets`, o bran
 | [`pr-689-descricao.md`](pr-689-descricao.md) | Descrição do PR 689 (vazamento de memória no histórico de desfazer; a pintura crescia até o sistema fechar o app) |
 | [`pr-690-descricao.md`](pr-690-descricao.md) | Descrição do PR 690 (pintura reservava buffers para 256 cores a cada pincelada) |
 | [`pr-691-descricao.md`](pr-691-descricao.md) | Descrição do PR 691 (diálogos de calibração cortados embaixo no GTK) |
+| [`pr-692-descricao.md`](pr-692-descricao.md) | Descrição do PR 692 (diálogo Pass 2 da calibração de fluxo sem os botões no GTK) |
 | [`crashes-lista-objetos-e-backup.md`](crashes-lista-objetos-e-backup.md) | Crash da lista de objetos ("Assemble"/apagar), crash ao fechar (backup) e build com CMake 4.5: causa, correção e o que falta testar |
 | [`../flatpak/build-fedora.sh`](../flatpak/build-fedora.sh) | Gera o Flatpak no Fedora sem sudo |
 | `../resources/printers/version.txt` | Versão dos perfis; o `.gitignore` do projeto o deixa de fora, e sem ele o app fechava ao abrir |
