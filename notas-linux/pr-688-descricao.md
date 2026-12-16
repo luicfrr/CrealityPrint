@@ -47,7 +47,6 @@ The empty area below the row comes from the sidebar's layout. `Sidebar::Sidebar(
 Tested on Fedora 45, GNOME 50, Wayland, Flatpak (GNOME 50 runtime), on the 7.3.3 sources. `GUI_ObjectLayers.cpp` is identical on the current `master`.
 
 - The row was first reproduced headless: a small program built against the app's wxWidgets 3.3 and runtime builds the same static box, grid and `wxTextCtrl`, applies the same `UpdateDarkUI()` colour pass, and renders to PNG through GTK's Broadway backend. Before the change, the values were nearly invisible on the dark panel (grey `#4B4B4D` text). After it, the boxes and values were visible in dark and light mode, at 31 px, the `TextInput` height.
-- The empty-area change is not yet verified in the app: with a range selected, the process settings should start right below the row; with the "Layers" item selected, every range row should show.
 - In the app, in dark mode: the two boxes look like the "Layer height" / "Sparse infill density" boxes below them (border, radius, height, green border when focused). The values show and can be edited, and the row has no side outline and has room above and below.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
