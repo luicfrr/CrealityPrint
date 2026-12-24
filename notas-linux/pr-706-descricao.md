@@ -26,6 +26,8 @@ The grabbers themselves already keep a constant size on screen (`ENABLE_FIXED_GR
 
 Dragging is unchanged: the Move gizmo uses only the direction from the box center to the grabber, and the Cut gizmo computes the Z grabber's start position from the current length.
 
+https://github.com/user-attachments/assets/b51caa5a-0155-415b-827e-13d48d96c6bf
+
 ## Testing
 
 Built on Fedora 45, GNOME 50, Flatpak, on the 7.3.4 sources. The three files are identical on the current `master`. With a tall statue model (200 mm tall in the Move test, 400 mm in the Cut test):
@@ -36,3 +38,4 @@ Built on Fedora 45, GNOME 50, Flatpak, on the 7.3.4 sources. The three files are
 If the camera is zoomed in so far that the box center (Move) or the cut plane center (Cut) is itself off screen, the grabbers are still off screen, since they start from that point.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
