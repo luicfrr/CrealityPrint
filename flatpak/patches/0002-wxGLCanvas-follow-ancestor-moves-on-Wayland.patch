@@ -1,0 +1,139 @@
+From: CrealityPrint Linux fixes
+Subject: [PATCH] Keep the wxGLCanvas subsurface on the canvas when an ancestor moves under Wayland
+
+Under Wayland the canvas draws into its own subsurface, which wxGLCanvasEGL
+positions from the canvas "map-event" and "size-allocate" signals. When only
+an ancestor of the canvas moves, the canvas allocation inside its parent does
+not change and GTK doesn't emit "size-allocate" for it, so the subsurface
+stays where the canvas used to be: the OpenGL picture is drawn shifted over
+the neighbouring widgets, while the mouse still goes to the real position.
+
+Every layout pass ends with the toplevel window allocation, so also update the
+subsurface position after the toplevel "size-allocate" while the subsurface
+exists, and only send a new position when it changed.
+---
+diff --git a/include/wx/unix/private/glegl.h b/include/wx/unix/private/glegl.h
+index ea0edb6..7dcb877 100644
+--- a/include/wx/unix/private/glegl.h
++++ b/include/wx/unix/private/glegl.h
+@@ -89,6 +89,9 @@ public:
+     // Only called when using Wayland to indicate that we should be redrawn.
+     void OnWLFrameCallback();
+ 
++    // Only called when using Wayland after the toplevel window was allocated.
++    void OnWLToplevelAllocated();
++
+     wl_compositor *m_wlCompositor = nullptr;
+     wl_subcompositor *m_wlSubcompositor = nullptr;
+     wl_callback *m_wlFrameCallbackHandler = nullptr;
+@@ -119,6 +122,14 @@ private:
+     wl_region *m_wlRegion = nullptr;
+     wl_subsurface *m_wlSubsurface = nullptr;
+ 
++    // The toplevel window whose "size-allocate" we follow while the subsurface
++    // exists, see CreateWaylandSubsurface().
++    GtkWidget *m_wlToplevel = nullptr;
++
++    // The position last given to m_wlSubsurface.
++    int m_wlSubsurfaceX = 0;
++    int m_wlSubsurfaceY = 0;
++
+     bool m_readyToDraw = false;
+ 
+     // Called from GTK callbacks and needs access to private members.
+diff --git a/src/unix/glegl.cpp b/src/unix/glegl.cpp
+index 01ec76d..21ade2c 100644
+--- a/src/unix/glegl.cpp
++++ b/src/unix/glegl.cpp
+@@ -36,6 +36,7 @@
+ #include <wayland-egl.h>
+ #endif
+ 
++#include <climits>
+ #include <memory>
+ 
+ namespace
+@@ -436,6 +437,13 @@ void wxGLCanvasEGL::OnWLFrameCallback()
+ #endif // GDK_WINDOWING_WAYLAND
+ }
+ 
++void wxGLCanvasEGL::OnWLToplevelAllocated()
++{
++#ifdef GDK_WINDOWING_WAYLAND
++    UpdateSubsurfacePosition();
++#endif // GDK_WINDOWING_WAYLAND
++}
++
+ #ifdef GDK_WINDOWING_WAYLAND
+ 
+ void wxGLCanvasEGL::UpdateSubsurfacePosition()
+@@ -450,7 +458,12 @@ void wxGLCanvasEGL::UpdateSubsurfacePosition()
+ 
+     int x, y;
+     gdk_window_get_origin(m_canvas->GTKGetDrawingWindow(), &x, &y);
++    if ( x == m_wlSubsurfaceX && y == m_wlSubsurfaceY )
++        return;
++
+     wl_subsurface_set_position(m_wlSubsurface, x, y);
++    m_wlSubsurfaceX = x;
++    m_wlSubsurfaceY = y;
+ }
+ 
+ // Helper declared as friend in the header and so can access member variables.
+@@ -525,6 +538,13 @@ static void gtk_glcanvas_size_callback(GtkWidget *widget,
+     wxEGLUpdateGeometry(widget, win);
+ }
+ 
++static void gtk_glcanvas_toplevel_size_callback(GtkWidget *,
++                                                GtkAllocation *,
++                                                wxGLCanvasEGL *win)
++{
++    win->OnWLToplevelAllocated();
++}
++
+ static void gtk_glcanvas_scale_factor_notify(GtkWidget* widget,
+                                              GParamSpec*,
+                                              wxGLCanvasEGL *win)
+@@ -734,7 +754,24 @@ void wxGLCanvasEGL::CreateWaylandSubsurface()
+     wxCHECK_RET( m_wlSubsurface, "Unable to get EGL subsurface" );
+ 
+     wl_subsurface_set_desync(m_wlSubsurface);
++    // A new subsurface starts at 0,0, so always set its position.
++    m_wlSubsurfaceX = m_wlSubsurfaceY = INT_MIN;
+     UpdateSubsurfacePosition();
++
++    // The canvas doesn't get "size-allocate" when only one of its ancestors
++    // moves, as its own allocation doesn't change then, so the subsurface
++    // would stay at the old position. Every layout pass ends with allocating
++    // the toplevel window, so update the position after it too.
++    GtkWidget* const toplevel = gtk_widget_get_toplevel(m_canvas->m_widget);
++    if ( toplevel != m_canvas->m_widget && gtk_widget_is_toplevel(toplevel) )
++    {
++        m_wlToplevel = toplevel;
++        g_object_add_weak_pointer(G_OBJECT(m_wlToplevel),
++                                  reinterpret_cast<gpointer*>(&m_wlToplevel));
++        g_signal_connect_after(m_wlToplevel, "size-allocate",
++                               G_CALLBACK(gtk_glcanvas_toplevel_size_callback),
++                               this);
++    }
+     m_wlFrameCallbackHandler = wl_surface_frame(surface);
+     wl_callback_add_listener(m_wlFrameCallbackHandler,
+                              &wl_frame_listener, this);
+@@ -744,6 +781,17 @@ void wxGLCanvasEGL::CreateWaylandSubsurface()
+ void wxGLCanvasEGL::DestroyWaylandSubsurface()
+ {
+ #ifdef GDK_WINDOWING_WAYLAND
++    if ( m_wlToplevel )
++    {
++        g_signal_handlers_disconnect_by_func(
++            m_wlToplevel,
++            reinterpret_cast<gpointer>(gtk_glcanvas_toplevel_size_callback),
++            this
++        );
++        g_object_remove_weak_pointer(G_OBJECT(m_wlToplevel),
++                                     reinterpret_cast<gpointer*>(&m_wlToplevel));
++        m_wlToplevel = nullptr;
++    }
+     g_clear_pointer(&m_wlSubsurface, wl_subsurface_destroy);
+     g_clear_pointer(&m_wlFrameCallbackHandler, wl_callback_destroy);
+     m_readyToDraw = false;

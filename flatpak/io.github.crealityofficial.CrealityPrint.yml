@@ -175,6 +175,9 @@ modules:
         url: https://github.com/SoftFever/Orca-deps-wxWidgets.git
         tag: orca-3.3.2
         commit: db1005db3dea2c37a46fb455a9a02e37aa360751
+      # The OpenGL view stays where it was when a panel above or beside it moves.
+      - type: patch
+        path: patches/0002-wxGLCanvas-follow-ancestor-moves-on-Wayland.patch
 
   - name: creality_deps
     buildsystem: simple
