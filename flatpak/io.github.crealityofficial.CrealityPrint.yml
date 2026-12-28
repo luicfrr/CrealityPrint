@@ -172,9 +172,11 @@ modules:
       # Use git instead of archive: wxWidgets 3.3 relies on multiple git
       # submodules (PCRE2, etc.) that are not included in GitHub tarballs.
       - type: git
-        url: https://github.com/SoftFever/Orca-deps-wxWidgets.git
-        tag: orca-3.3.2
-        commit: db1005db3dea2c37a46fb455a9a02e37aa360751
+        url: https://github.com/OrcaSlicer/Orca-deps-wxWidgets.git
+        # The commit OrcaSlicer builds with: 3.3.2 plus a fix for Wayland seats
+        # (losing the pointer could disconnect and close the app). No tag: the
+        # commit is past orca-3.3.2 and on no tag of its own.
+        commit: 89844cb1f80b17a5916d5274cd88317cac3e2a3c
       # The OpenGL view stays where it was when a panel above or beside it moves.
       - type: patch
         path: patches/0002-wxGLCanvas-follow-ancestor-moves-on-Wayland.patch
