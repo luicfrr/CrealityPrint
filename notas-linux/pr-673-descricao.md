@@ -38,9 +38,8 @@ In v7.3.4 the patch ran only under `elseif (FLATPAK)`, and since the release-261
 
 ## Fix
 
-In `deps/Boost/Boost.cmake`:
+`deps/Boost/locale-header-group.patch` is back, unchanged from v7.3.4. In `deps/Boost/Boost.cmake`:
 
-- `deps/Boost/locale-header-group.patch` is back, unchanged from v7.3.4.
 - The Boost `PATCH_COMMAND` is now `git init && git apply locale-header-group.patch` on every platform. `git init` makes the Boost source its own work tree, as the Assimp, TBB, ImatiSTL and other deps already do before their patches.
 - On macOS the existing zstd patch runs after it, as a second `COMMAND` of the same `PATCH_COMMAND`, and `DEPENDS dep_zstd` is kept.
 - The new MSVC options (`_boost_msvc_args`) from the release-261230 sync are kept as they are.
