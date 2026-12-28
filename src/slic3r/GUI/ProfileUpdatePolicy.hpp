@@ -2,6 +2,7 @@
 #define slic3r_ProfileUpdatePolicy_hpp_
 
 #include <map>
+#include <cstdint>
 #include <set>
 #include <string>
 #include <nlohmann/json.hpp>
@@ -31,6 +32,17 @@ inline std::string profile_name(const nlohmann::json& printer)
         printer.value("printerIntName", std::string()) != "Sermoon D3 Pro")
         return model;
     return model + " " + printer["nozzleDiameter"][0].get<std::string>() + " nozzle";
+}
+
+// A shared multi-extruder package may install individually selectable nozzle
+// presets named after the model and variant. All of them use the model receipt.
+inline std::string local_profile_name(const std::string& name, const std::string& model,
+                                      const std::string& variant, size_t nozzle_count)
+{
+    if (nozzle_count > 1 && model != "Creality Sermoon D3 Pro" && !model.empty() && !variant.empty() &&
+        name == model + " " + variant + " nozzle")
+        return model;
+    return name;
 }
 
 // Select before comparing versions: an alias for a shared multi-extruder
@@ -97,6 +109,84 @@ inline bool needs_update(bool file_exists, const std::string& installed, const s
     const auto local = parse_version(installed);
     // A beta profile without an installed package version needs reconciliation.
     return !local || *remote > *local;
+}
+
+// The online page lists local additions even when the current cloud catalog
+// omits their packages. Only a matched package can offer an update.
+inline nlohmann::json added_preset_rows(const nlohmann::json& catalog, const std::set<std::string>& added,
+                                        const Versions& installed, const std::set<std::string>& files)
+{
+    const auto packages = select_packages(catalog);
+    nlohmann::json rows = nlohmann::json::array();
+    for (const auto& name : added) {
+        const auto receipt = installed.find(name);
+        const std::string current = receipt == installed.end() ? "" : receipt->second;
+        nlohmann::json row = {{"profileName", name}, {"currentVersion", current}, {"hasUpdate", false}};
+        const auto package = packages.find(name);
+        if (package != packages.end()) {
+            row["index"] = package->second.at("index");
+            row["hasUpdate"] = needs_update(files.count(name) != 0, current, package->second.value("showVersion", std::string()));
+        }
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+// Clicking the update tip authorizes only the printers already added by the
+// user. Always select from a fresh catalog, never from cached notification data.
+inline Packages select_added_updates(const nlohmann::json& printers,
+                                     const std::set<std::string>& added,
+                                     const Versions& installed,
+                                     const std::set<std::string>& existing_files)
+{
+    auto packages = select_packages(printers);
+    for (auto it = packages.begin(); it != packages.end();) {
+        const auto local = installed.find(it->first);
+        if (added.count(it->first) == 0 ||
+            !needs_update(existing_files.count(it->first) != 0,
+                          local == installed.end() ? "" : local->second,
+                          it->second.value("showVersion", std::string())))
+            it = packages.erase(it);
+        else
+            ++it;
+    }
+    return packages;
+}
+
+// descriptionI18n is localized by the catalog API using __CXY_OS_LANG_. Keep
+// the text as plain text; missing notes must not become invented release notes.
+inline std::string release_notes(const nlohmann::json& package)
+{
+    const auto notes = package.find("descriptionI18n");
+    return notes != package.end() && notes->is_string() ? notes->get<std::string>() : std::string();
+}
+
+// Snooze is scoped to the cloud/account, installed profile identity and target
+// version. Reject malformed/implausible timestamps instead of hiding updates forever.
+inline bool is_snoozed(const nlohmann::json &records, const std::string &scope,
+                       const std::string &name, const std::string &version, int64_t now)
+{
+    try {
+        const auto &record = records.at(scope).at(name);
+        // Older builds also wrote snoozes for X/Escape. Those records cannot
+        // prove an explicit reminder choice and must not suppress future starts.
+        if (!record.value("explicit", false)) return false;
+        const auto saved_version = parse_version(record.at("version").get<std::string>());
+        const auto target_version = parse_version(version);
+        const int64_t until = record.at("until").get<int64_t>();
+        return saved_version && target_version && *saved_version == *target_version &&
+               until > now && until - now <= 24 * 60 * 60;
+    } catch (...) { return false; }
+}
+
+inline void snooze(nlohmann::json &records, const std::string &scope,
+                   const nlohmann::json &packages, int64_t now)
+{
+    if (!records.is_object()) records = nlohmann::json::object();
+    if (!records[scope].is_object()) records[scope] = nlohmann::json::object();
+    for (const auto &entry : select_packages(packages))
+        records[scope][entry.first] = {{"version", entry.second.value("showVersion", std::string())},
+                                      {"until", now + 24 * 60 * 60}, {"explicit", true}};
 }
 
 } // namespace Slic3r::GUI::ProfileUpdatePolicy

@@ -37,6 +37,8 @@
 #include <wx/treectrl.h>
 #include <wx/imaglist.h>
 #include <wx/settings.h>
+#include <wx/dcbuffer.h>
+#include <wx/graphics.h>
 #include <wx/filedlg.h>
 
 #include <boost/algorithm/string/predicate.hpp>
@@ -91,6 +93,93 @@
 namespace Slic3r {
 namespace GUI {
 
+
+static void rescale_support_recommendation_button(Button* button)
+{
+    const int height = button->FromDIP(28);
+    button->SetFont(Label::Body_14);
+    button->SetMinSize(wxSize(-1, height));
+    // Let the option group own the width, including for long translations.
+    button->wxWindow::SetMinSize(wxSize(0, height));
+    button->SetMaxSize(wxSize(-1, height));
+}
+
+static void paint_support_recommendation_button(Button* button, ConfigOptionsGroup* group)
+{
+    wxAutoBufferedPaintDC dc(button);
+    dc.SetBackground(wxBrush(button->GetParent()->GetBackgroundColour()));
+    dc.Clear();
+    const wxSize size = button->GetClientSize();
+    if (size.x <= 0 || size.y <= 0)
+        return;
+
+    const bool dark = wxGetApp().dark_mode();
+    const bool hovered = button->IsEnabled() && (button->GetState() & StateColor::Hovered) != 0;
+    const wxColour foreground(dark && !hovered ? "#C9CDD4" : "#15C059");
+    const int inset = button->FromDIP(6);
+    int icon_x = inset;
+    if (group && group->custom_ctrl) {
+        // Use the actual parameter-label origin, including the group's indent.
+        OG_CustomCtrl* ctrl = group->custom_ctrl;
+        const wxPoint label_origin(ctrl->get_title_width() * em_unit(ctrl), 0);
+        icon_x = std::max(0, button->ScreenToClient(ctrl->ClientToScreen(label_origin)).x);
+    }
+
+    // Option pages can be wider than their scrolled viewport. Anchor the
+    // background and chevron to the visible right edge, not the virtual width.
+    int visible_right = size.x;
+    for (wxWindow* ancestor = button->GetParent(); ancestor; ancestor = ancestor->GetParent()) {
+        const wxPoint right = ancestor->ClientToScreen(wxPoint(ancestor->GetClientSize().x, 0));
+        visible_right = std::min(visible_right, button->ScreenToClient(right).x);
+    }
+    const int row_left = std::max(0, icon_x - inset);
+    const int row_right = std::max(row_left, visible_right - inset);
+    if (row_right <= row_left)
+        return;
+    const int arrow_width = button->FromDIP(4);
+    const int arrow_height = button->FromDIP(8);
+    if (auto gc = wxGraphicsContext::Create(dc)) {
+        // Design: dark 10% -> 0%; light 15% -> 5%, with 4 DIP corners.
+        gc->SetPen(*wxTRANSPARENT_PEN);
+        gc->SetBrush(gc->CreateLinearGradientBrush(row_left, 0, row_right, 0,
+                         wxColour(0x1F, 0xCA, 0x63, hovered ? 64 : (dark ? 26 : 38)),
+                         wxColour(0x15, 0xC0, 0x59, hovered ? 26 : (dark ? 0 : 13))));
+        gc->DrawRoundedRectangle(row_left, 0, row_right - row_left, size.y, button->FromDIP(4));
+        if (hovered) {
+            // Keep the hover outline inside the existing row bounds.
+            const int line_width = button->FromDIP(1);
+            wxGraphicsPenInfo border(wxColour(0x1F, 0xCA, 0x63, dark ? 115 : 163), line_width);
+            border.LinearGradient(row_left, 0, row_right, 0,
+                                  wxColour(0x1F, 0xCA, 0x63, dark ? 115 : 163),
+                                  wxColour(0x1F, 0xCA, 0x63, 64));
+            gc->SetPen(gc->CreatePen(border));
+            gc->SetBrush(*wxTRANSPARENT_BRUSH);
+            gc->DrawRoundedRectangle(row_left + line_width / 2.0, line_width / 2.0,
+                                     row_right - row_left - line_width, size.y - line_width,
+                                     button->FromDIP(4));
+        }
+
+        const double right = row_right - inset;
+        const double middle = size.y / 2.0;
+        wxGraphicsPath arrow = gc->CreatePath();
+        arrow.MoveToPoint(right - arrow_width, middle - arrow_height / 2.0);
+        arrow.AddLineToPoint(right, middle);
+        arrow.AddLineToPoint(right - arrow_width, middle + arrow_height / 2.0);
+        gc->SetPen(wxPen(foreground, button->FromDIP(1)));
+        gc->StrokePath(arrow);
+        delete gc;
+    }
+
+    dc.SetFont(button->GetFont());
+    dc.SetTextForeground(foreground);
+    const wxBitmap icon = create_scaled_bitmap(dark && !hovered ? "support_recommendation_dark" : "support_recommendation", button, 20);
+    const wxSize icon_size = icon.GetSize();
+    const int text_x = icon_x + icon_size.x + button->FromDIP(4);
+    const int text_width = std::max(1, row_right - text_x - 2 * inset - arrow_width);
+    const wxString text = wxControl::Ellipsize(button->GetLabel(), dc, wxELLIPSIZE_END, text_width);
+    dc.DrawBitmap(icon, icon_x, (size.y - icon_size.y) / 2, true);
+    dc.DrawText(text, text_x, (size.y - dc.GetTextExtent(text).y) / 2);
+}
 
 #define DISABLE_UNDO_SYS
 
@@ -753,6 +842,9 @@ void Tab::create_preset_tab()
 #ifndef DISABLE_UNDO_SYS
     m_top_sizer->Add( m_undo_to_sys_btn, 0, wxALIGN_CENTER_VERTICAL);
     m_top_sizer->AddSpacer(8);
+#else
+    // Not laid out: hidden, or it stays at the panel's top-left corner, behind the preset combo.
+    m_undo_to_sys_btn->Hide();
 #endif
     m_top_sizer->Add( m_btn_save_preset, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8  );
     m_top_sizer->Add( m_btn_delete_preset, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8 );
@@ -867,8 +959,12 @@ void Tab::create_preset_tab()
 #ifdef __linux__
         // Events queue is opposite On Linux. wxEVT_SET_FOCUS invokes after wxEVT_TAB_SEL_CHANGED,
         // and a result wxEVT_KILL_FOCUS doesn't invoke for the TextCtrls.
-        // So, call SetFocus explicitly for this control before changing of the selection
-        m_tabctrl->SetFocus();
+        // So, call SetFocus explicitly for this control before changing of the selection.
+        // Only when the focus is already in these settings: a page change that follows a selection in the
+        // 3D scene must leave the keyboard there, or Delete and Ctrl+C/V go to this (often hidden) control.
+        if (wxWindow* focus = wxWindow::FindFocus();
+            focus != nullptr && (m_tabctrl->IsDescendant(focus) || (m_parent != nullptr && m_parent->IsDescendant(focus))))
+            m_tabctrl->SetFocus();
 #endif
             if (!m_disable_tree_sel_changed_event && !m_pages.empty()) {
                 if (m_page_switch_running)
@@ -1748,8 +1844,11 @@ void Tab::update_changed_tree_ui()
             }
 
             //m_sys_label_clr = wxColor(255, 0, 0);
-            const wxColor *clr = sys_page ? (m_is_default_preset ? &m_default_text_clr : &m_sys_label_clr) :
-                                 (modified_page || m_type >= Preset::TYPE_COUNT) ? &m_modified_label_clr : &m_default_text_clr;
+            // Unsaved changes come first: a value changed back to the parent preset's is still unsaved, and with
+            // DISABLE_UNDO_SYS the "same as system" state has no other mark, so it must not hide the change.
+            const wxColor *clr = modified_page ? &m_modified_label_clr :
+                                 sys_page ? (m_is_default_preset ? &m_default_text_clr : &m_sys_label_clr) :
+                                 m_type >= Preset::TYPE_COUNT ? &m_modified_label_clr : &m_default_text_clr;
 
             if (page->set_item_colour(clr))
                 m_tabctrl->SetItemTextColour(cur_item, clr == &m_modified_label_clr ? *clr : StateColor(
@@ -3380,6 +3479,7 @@ void TabPrint::build()
         // default off keeps the G-code bit-identical to pre-port.  Phase B/C
         // will gate the actual sublayer emission on this flag.
         optgroup->append_single_option_line("enable_mixed_color_sublayer");
+        optgroup->append_single_option_line("mixed_color_min_sublayer_height");
         optgroup = page->new_optgroup(L("Line width"), L"param_line_width");
         optgroup->append_single_option_line("line_width");
         optgroup->append_single_option_line("initial_layer_line_width");
@@ -3559,6 +3659,7 @@ void TabPrint::build()
         optgroup->append_single_option_line("minimum_sparse_infill_area");
         optgroup->append_single_option_line("infill_combination");
         optgroup->append_single_option_line("detect_narrow_internal_solid_infill");
+        optgroup->append_single_option_line("detect_floating_vertical_shell");
         optgroup->append_single_option_line("ensure_vertical_shell_thickness");
 
     page = add_options_page(L("Speed"), "custom-gcode_speed"); // ORCA: icon only visible on placeholders
@@ -3574,6 +3675,7 @@ void TabPrint::build()
         optgroup->append_single_option_line("small_perimeter_threshold");
         optgroup->append_single_option_line("sparse_infill_speed");
         optgroup->append_single_option_line("internal_solid_infill_speed");
+        optgroup->append_single_option_line("vertical_shell_speed");
         optgroup->append_single_option_line("top_surface_speed");
         optgroup->append_single_option_line("gap_infill_speed");
         optgroup->append_single_option_line("support_speed");
@@ -3642,16 +3744,25 @@ void TabPrint::build()
 
     page = add_options_page(L("Support"), "custom-gcode_support"); // ORCA: icon only visible on placeholders
         optgroup = page->new_optgroup(L("Support"), L"param_support");
-        optgroup->set_header_widget([this](wxWindow* parent) {
+        optgroup->set_header_widget([this, weak_group = std::weak_ptr<ConfigOptionsGroup>(optgroup)](wxWindow* parent) {
             wxBoxSizer* sizer = new wxBoxSizer(wxHORIZONTAL);
             auto* button = new Button(parent, _L("Recommend supports"));
-            button->SetFont(Label::Body_12);
-            button->SetMinSize(wxSize(FromDIP(116), FromDIP(24)));
-            button->SetTextColorNormal(wxColour("#0B9B64"));
+            rescale_support_recommendation_button(button);
+            button->SetBackgroundStyle(wxBG_STYLE_PAINT);
+            button->SetCursor(wxCURSOR_HAND);
+            button->Bind(wxEVT_PAINT, [button, weak_group](wxPaintEvent&) {
+                auto group = weak_group.lock();
+                paint_support_recommendation_button(button, group.get());
+            });
+            button->Bind(wxEVT_DPI_CHANGED, [button](wxDPIChangedEvent& event) {
+                rescale_support_recommendation_button(button);
+                button->GetParent()->Layout();
+                event.Skip();
+            });
             button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
                 OpenActiveAIParameterDiffPanel(this, {{"loading", true}, {"source", "support_recommendation"}, {"scope", m_type == Preset::TYPE_MODEL ? "object" : "global"}});
             });
-            sizer->Add(button, 0, wxALIGN_CENTER_VERTICAL);
+            sizer->Add(button, 1, wxEXPAND);
             return sizer;
         });
         optgroup->append_single_option_line("enable_support", "support");
@@ -3757,6 +3868,7 @@ void TabPrint::build()
         optgroup->append_single_option_line("prime_tower_start_ironing");
         optgroup->append_single_option_line("prime_tower_start_offset");
         optgroup->append_single_option_line("prime_tower_corner_rib_length");
+        optgroup->append_single_option_line("prime_tower_fillet_wall");
         optgroup->append_single_option_line("wipe_tower_extra_flow");
         optgroup->append_single_option_line("wipe_tower_no_sparse_layers");
         optgroup->append_single_option_line("wipe_tower_extra_interlayer_wipe_layers");
@@ -4165,6 +4277,11 @@ void TabPrint::reload_config()
     update_flush_into_skeleton_button_state();
 }
 
+bool TabPrint::enable_prime_tower_for_no_tower_warning()
+{
+    return on_prime_tower_user_change("enable_prime_tower", boost::any(true));
+}
+
 bool TabPrint::on_prime_tower_user_change(const std::string& opt_key, const boost::any& value)
 {
     if (opt_key != "enable_prime_tower" || m_type != Preset::TYPE_PRINT)
@@ -4203,10 +4320,6 @@ bool TabPrint::on_prime_tower_user_change(const std::string& opt_key, const boos
     } else {
         m_no_wipe_printer_backup.clear();
     }
-
-    const DynamicPrintConfig& system_printer = prime_tower_system_config(m_preset_bundle->printers);
-    apply_prime_tower_printer_user_change(new_printer, enabled, link_no_tower_options, smooth_timelapse,
-                                         system_printer);
 
     // Commit both configurations before any callback can refresh the UI.
     const bool printer_changed = !printer.diff(new_printer).empty();
@@ -5850,6 +5963,10 @@ void TabFilament::build()
         line.append_option(optgroup->get_option("nozzle_temperature_range_low"));
         line.append_option(optgroup->get_option("nozzle_temperature_range_high"));
         optgroup->append_line(line);
+        optgroup->append_single_option_line("filament_pre_flush_volume");
+        optgroup->append_single_option_line("filament_pre_flush_speed_ratio");
+        optgroup->append_single_option_line("filament_pre_flush_tower_time");
+        optgroup->append_single_option_line("filament_pre_flush_tower_volume");
 
         optgroup->m_on_change = [this, optgroup](t_config_option_key opt_key, boost::any value) {
             DynamicPrintConfig &filament_config = wxGetApp().preset_bundle->filaments.get_edited_preset().config;
@@ -6181,7 +6298,6 @@ void TabFilament::toggle_options()
         toggle_line("customized_plate_temp_initial_layer", support_multi_bed_types);
 
         if (is_creality_vendor){
-            toggle_line("cool_plate_temp_initial_layer", false);
             toggle_line("eng_plate_temp_initial_layer", false);
         } 
         else {
@@ -6190,6 +6306,11 @@ void TabFilament::toggle_options()
 
         toggle_line("filament_shrink", !is_belt_machine);
         toggle_line("filament_shrinkage_compensation_z", !is_belt_machine);
+
+        const bool in_tower_filament_change = cfg.has("prime_tower_toolchange_at_start") &&
+                                              cfg.opt_bool("prime_tower_toolchange_at_start");
+        toggle_line("filament_pre_flush_tower_time", in_tower_filament_change);
+        toggle_line("filament_pre_flush_tower_volume", in_tower_filament_change);
         
         bool _bmaterial_flow_dependent_temperature = m_config->opt_bool("material_flow_dependent_temperature",0);
         toggle_option("material_flow_temp_graph", _bmaterial_flow_dependent_temperature);
@@ -6435,7 +6556,6 @@ void TabFilament::create_preset_tab()
     m_search_input->Bind(wxCUSTOMEVT_EXIT_SEARCH, [this](wxCommandEvent&) {
         Freeze();
 
-        m_undo_btn->Show();          // ORCA: fixes revert preset button visible while search box focused
         m_btn_search->Show();
         m_search_item->Hide();
 
@@ -6539,10 +6659,15 @@ void TabFilament::create_preset_tab()
     m_top_sizer->Add(m_boxPanel, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(20));
 
     //m_top_sizer->Add(m_undo_btn, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5);
+    // Not laid out in this tab either: hidden for the same reason.
+    m_undo_btn->Hide();
     const float scale_factor = /*wxGetApp().*/em_unit(this) * 0.1;// GetContentScaleFactor();
 #ifndef DISABLE_UNDO_SYS
     m_top_sizer->Add(m_undo_to_sys_btn, 0, wxALIGN_CENTER_VERTICAL);
     m_top_sizer->AddSpacer(8);
+#else
+    // Not laid out: hidden, or it stays at the panel's top-left corner, behind the preset combo.
+    m_undo_to_sys_btn->Hide();
 #endif
     //m_top_sizer->Add(m_btn_save_preset, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
     //m_top_sizer->Add(m_btn_delete_preset, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
@@ -6662,8 +6787,12 @@ void TabFilament::create_preset_tab()
 #ifdef __linux__
         // Events queue is opposite On Linux. wxEVT_SET_FOCUS invokes after wxEVT_TAB_SEL_CHANGED,
         // and a result wxEVT_KILL_FOCUS doesn't invoke for the TextCtrls.
-        // So, call SetFocus explicitly for this control before changing of the selection
-        m_tabctrl->SetFocus();
+        // So, call SetFocus explicitly for this control before changing of the selection.
+        // Only when the focus is already in these settings: a page change that follows a selection in the
+        // 3D scene must leave the keyboard there, or Delete and Ctrl+C/V go to this (often hidden) control.
+        if (wxWindow* focus = wxWindow::FindFocus();
+            focus != nullptr && (m_tabctrl->IsDescendant(focus) || (m_parent != nullptr && m_parent->IsDescendant(focus))))
+            m_tabctrl->SetFocus();
 #endif
         if (!m_disable_tree_sel_changed_event && !m_pages.empty()) {
             if (m_page_switch_running)
@@ -6977,6 +7106,20 @@ void TabPrinter::build_fff()
         option.opt.full_width = true;
         option.opt.is_code = true;
         option.opt.height = gcode_field_height;//150;
+        optgroup->append_single_option_line(option);
+
+        optgroup = page->new_optgroup(L("Time flush"), L"param_gcode");
+        optgroup->append_single_option_line("time_flush_interval");
+
+        optgroup = page->new_optgroup(L("Time flush G-code"), L"param_gcode", 0);
+        optgroup->m_on_change = [this, &optgroup_title = optgroup->title](const t_config_option_key& opt_key, const boost::any& value) {
+            validate_custom_gcode_cb(this, optgroup_title, opt_key, value);
+        };
+        optgroup->edit_custom_gcode = edit_custom_gcode_fn;
+        option = optgroup->get_option("time_flush_gcode");
+        option.opt.full_width = true;
+        option.opt.is_code = true;
+        option.opt.height = gcode_field_height;
         optgroup->append_single_option_line(option);
 
         optgroup = page->new_optgroup(L("Change extrusion role G-code"), L"param_gcode", 0);
@@ -7884,7 +8027,6 @@ void TabPrinter::toggle_options()
         }
         toggle_option("extruders_count", !bSEMM);
         toggle_option("manual_filament_change", bSEMM);
-        toggle_option("purge_in_prime_tower", bSEMM);
     }
     wxString extruder_number;
     long val = 1;
@@ -8297,6 +8439,11 @@ void Tab::rebuild_page_tree()
          if (m_parent->is_active_and_shown_tab(this)) // FIX: modify state not update
             m_tabctrl->SelectItem(item);
     }
+
+    // update_changed_tree_ui() works out which pages hold modified values, but does nothing while the tree has
+    // no items, and the tree may only be built when the tab is first shown (see request_page_tree_rebuild()).
+    // Work the colours out again now that the items exist, or a page changed before that is not marked.
+    update_changed_tree_ui();
 }
 
 void Tab::request_page_tree_rebuild()
@@ -9739,7 +9886,6 @@ void TabPrinter::create_preset_tab()
     m_search_input->Bind(wxCUSTOMEVT_EXIT_SEARCH, [this](wxCommandEvent&) {
         Freeze();
 
-        m_undo_btn->Show();          // ORCA: fixes revert preset button visible while search box focused
         m_btn_search->Show();
         m_search_item->Hide();
 
@@ -9843,10 +9989,15 @@ void TabPrinter::create_preset_tab()
     m_top_sizer->Add(m_boxPanel, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(20));
 
     //m_top_sizer->Add(m_undo_btn, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, 5);
+    // Not laid out in this tab either: hidden for the same reason.
+    m_undo_btn->Hide();
     const float scale_factor = /*wxGetApp().*/em_unit(this) * 0.1;// GetContentScaleFactor();
 #ifndef DISABLE_UNDO_SYS
     m_top_sizer->Add(m_undo_to_sys_btn, 0, wxALIGN_CENTER_VERTICAL);
     m_top_sizer->AddSpacer(8);
+#else
+    // Not laid out: hidden, or it stays at the panel's top-left corner, behind the preset combo.
+    m_undo_to_sys_btn->Hide();
 #endif
     //m_top_sizer->Add(m_btn_save_preset, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
     //m_top_sizer->Add(m_btn_delete_preset, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 8);
@@ -9966,8 +10117,12 @@ void TabPrinter::create_preset_tab()
 #ifdef __linux__
         // Events queue is opposite On Linux. wxEVT_SET_FOCUS invokes after wxEVT_TAB_SEL_CHANGED,
         // and a result wxEVT_KILL_FOCUS doesn't invoke for the TextCtrls.
-        // So, call SetFocus explicitly for this control before changing of the selection
-        m_tabctrl->SetFocus();
+        // So, call SetFocus explicitly for this control before changing of the selection.
+        // Only when the focus is already in these settings: a page change that follows a selection in the
+        // 3D scene must leave the keyboard there, or Delete and Ctrl+C/V go to this (often hidden) control.
+        if (wxWindow* focus = wxWindow::FindFocus();
+            focus != nullptr && (m_tabctrl->IsDescendant(focus) || (m_parent != nullptr && m_parent->IsDescendant(focus))))
+            m_tabctrl->SetFocus();
 #endif
         if (!m_disable_tree_sel_changed_event && !m_pages.empty()) {
             if (m_page_switch_running)

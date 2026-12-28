@@ -49,6 +49,36 @@ static std::set<std::string> automatic_pending(const json& remote,
 int main()
 {
     const auto k3 = printer("K3", "V3.10.0", {"0.4", "0.4", "0.4"});
+    // A restricted catalog can contain only K2 Plus even though all three
+    // machines appear in the printer selector. Installed versions are local.
+    const std::set<std::string> visible{
+        local_profile_name("Creality K2 Plus 0.4 nozzle", "Creality K2 Plus", "0.4", 1),
+        local_profile_name("Creality K3 0.4 nozzle", "Creality K3", "0.4", 4),
+        local_profile_name("Creality K3 0.8 nozzle", "Creality K3", "0.8", 4),
+        local_profile_name("SPARKX i8 0.4 nozzle", "SPARKX i8", "0.4", 1)};
+    require(local_profile_name("Creality Sermoon D3 Pro 0.4 nozzle", "Creality Sermoon D3 Pro", "0.4", 2) ==
+            "Creality Sermoon D3 Pro 0.4 nozzle", "The legacy D3 Pro retains its nozzle-specific package");
+    auto k2_package = printer("K2 Plus", "V3.28.0", {"0.4"});
+    k2_package["index"] = 0;
+    auto other_package = printer("K1", "V3.10.0", {"0.4"});
+    other_package["index"] = 1;
+    const Versions installed{{"Creality K2 Plus 0.4 nozzle", "V3.27.0"}, {"Creality K3", "V3.6.1"}};
+    const auto rows = added_preset_rows(json::array({k2_package, other_package}), visible, installed, visible);
+    require(rows.size() == 3 && rows[0]["profileName"] == "Creality K2 Plus 0.4 nozzle" &&
+            rows[0].at("index") == 0 && rows[0].at("hasUpdate") == true, "Only an added, published package can update");
+    require(rows[1]["profileName"] == "Creality K3" && rows[1]["currentVersion"] == "V3.6.1" &&
+            !rows[1].contains("index") && rows[1]["hasUpdate"] == false, "An unpublished printer retains its local version");
+    require(rows[2]["profileName"] == "SPARKX i8 0.4 nozzle" && rows[2]["currentVersion"] == "" &&
+            !rows[2].contains("index") && rows[2]["hasUpdate"] == false, "A missing receipt must not hide an added printer");
+    require(added_preset_rows(json::array(), visible, installed, {}).size() == 3 &&
+            added_preset_rows(json::array({k2_package}), {}, installed, visible).empty(), "All follows local additions alone");
+
+    auto published = k3;
+    published["index"] = 1;
+    const auto published_rows = added_preset_rows(json::array({k2_package, published}), visible, installed, visible);
+    require(published_rows.size() == 3 && published_rows[1].at("index") == 1 && published_rows[1].at("hasUpdate") == true,
+            "Publishing the shared K3 package must enable one update for its existing local row");
+
     const json allowed = json::array({k3});
     const json empty = json::array();
     const std::set<std::string> beta_files{"Creality K3"};
@@ -129,5 +159,60 @@ int main()
     // A later check uses current visibility even if an earlier check found work.
     require(pending(allowed, empty, beta_files).size() == 1 && pending(empty, empty, beta_files).empty(),
             "Do not retain a pending package after whitelist removal");
+    // The native tip updates added profiles only, preserving catalog metadata
+    // for the completion dialog instead of reconstructing release notes.
+    json described = k3;
+    described["zipUrl"] = "https://example.invalid/k3.zip";
+    described["descriptionI18n"] = "New material\nAdjusted speed < 100";
+    const auto direct = select_added_updates(json::array({alias, described, k1}), beta_files,
+                                             installed_versions(old_receipt), beta_files);
+    require(direct.size() == 1 && direct.count("Creality K3") == 1,
+            "A click must not install unadded printers or duplicate multi-nozzle aliases");
+    require(direct.at("Creality K3")["zipUrl"] == described["zipUrl"] &&
+            release_notes(direct.at("Creality K3")) == described["descriptionI18n"],
+            "Keep the selected package URL and exact release notes for the actual install");
+    require(select_added_updates(allowed, beta_files, installed_versions(allowed), beta_files).empty(),
+            "A repeated click must not reinstall an already updated profile");
+    require(select_added_updates(allowed, beta_files, {{"Creality K3", "V3.99.0"}}, beta_files).empty(),
+            "A download must not downgrade a newer version installed in the meantime");
+    require(select_added_updates(allowed, {}, {}, beta_files).empty(),
+            "A removed printer must not be installed when download completes");
+    require(select_added_updates(empty, beta_files, {}, beta_files).empty(),
+            "A stale tip cannot authorize a profile missing from the fresh catalog");
+    require(select_added_updates(allowed, beta_files, installed_versions(allowed), {}).size() == 1,
+            "An added profile with a missing file must remain repairable");
+    require(release_notes(json::object()).empty() && release_notes({{"descriptionI18n", nullptr}}).empty(),
+            "Missing release notes must use the UI placeholder, not fabricated text");
+    require(release_notes({{"descriptionI18n", 42}}).empty(),
+            "Malformed release notes must not break an otherwise valid update");
+    // Only dismissed model/version pairs are suppressed; round-tripping models
+    // a restart without requiring any GUI or application settings singleton.
+    auto model_a = printer("K2 Plus", "V2.1.0", {"0.4"});
+    auto model_b = printer("SPARKX i8", "V3.8.2", {"0.4"});
+    const auto name_a = profile_name(model_a);
+    const auto name_b = profile_name(model_b);
+    const int64_t now = 1800000000;
+    json snoozes = json::object();
+    snooze(snoozes, "region/user", json::array({model_a, model_b}), now);
+    snoozes = json::parse(snoozes.dump());
+    require(is_snoozed(snoozes, "region/user", name_a, "V2.1.0", now + 60), "Explicit reminder survives restart");
+    auto legacy_snoozes = snoozes;
+    legacy_snoozes["region/user"][name_a].erase("explicit");
+    require(!is_snoozed(legacy_snoozes, "region/user", name_a, "V2.1.0", now + 60),
+            "Legacy X/Escape records must not suppress the next startup");
+    require(is_snoozed(legacy_snoozes, "region/user", name_b, "V3.8.2", now + 60),
+            "An explicit reminder for another printer remains effective");
+    require(is_snoozed(snoozes, "region/user", name_b, "V3.8.2", now + 86399), "Both shown printers are snoozed for 24 hours");
+    require(!is_snoozed(snoozes, "region/user", name_a, "V2.1.0", now + 86400), "Snooze expires at 24 hours");
+    require(!is_snoozed(snoozes, "region/user", name_a, "V2.1.1", now + 60), "A newer version can notify immediately");
+    require(!is_snoozed(snoozes, "other/user", name_a, "V2.1.0", now + 60), "Account/region snoozes are isolated");
+    require(!is_snoozed(snoozes, "region/user", "unadded", "V2.1.0", now + 60), "Do not suppress unrelated models");
+    require(!is_snoozed(json::array(), "region/user", name_a, "V2.1.0", now), "Corrupt snooze data is ignored");
+    require(!is_snoozed(snoozes, "region/user", name_a, "V2.1.0", now - 100), "Clock rollback cannot suppress indefinitely");
+    const auto two_models = json::array({model_a, model_b, printer("K1", "V9.0.0", {"0.4"})});
+    const std::set<std::string> only_added = {name_a, name_b};
+    require(select_added_updates(two_models, only_added, {}, {}).size() == 2, "Only the two added models appear in the dialog");
+    require(select_added_updates(two_models, only_added, {{name_a, "V2.1.0"}}, {name_a}).size() == 1,
+            "An up-to-date added model is not displayed or updated");
     std::cout << "Profile update policy tests passed\n";
 }

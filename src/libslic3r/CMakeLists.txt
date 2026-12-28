@@ -124,6 +124,9 @@ set(lisbslic3r_sources
     Fill/FillConcentric.hpp
     Fill/FillConcentricInternal.cpp
     Fill/FillConcentricInternal.hpp
+    Fill/FillFloatingConcentric.cpp
+    Fill/FillFloatingConcentric.hpp
+    Fill/NarrowInfill.hpp
     Fill/FillCrossHatch.cpp
     Fill/FillCrossHatch.hpp
     Fill/FillHoneycomb.cpp
@@ -179,6 +182,7 @@ set(lisbslic3r_sources
     Format/3mf.hpp
     Format/bbs_3mf.cpp
     Format/bbs_3mf.hpp
+    Format/ThreeMFArchive.hpp
     Format/AMF.cpp
     Format/AMF.hpp
     Format/OBJ.cpp

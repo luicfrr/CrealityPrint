@@ -1,6 +1,7 @@
 ﻿#include "PrinterMgrView.hpp"
 #include "TimeLapseShareManager.hpp"
 #include "../Device/LanDeviceProbe.hpp"
+#include "../Device/LanPrinterProxy.hpp"
 
 #include "../../I18N.hpp"
 #include "../AccountDeviceMgr.hpp"
@@ -413,6 +414,14 @@ inline int get_current_milliseconds(void) {
  
    return (int)timestamp_milliseconds;
 }
+void PrinterMgrView::clearMqttTarget()
+{
+    // Logout invalidates queued updates but keeps the worker/timer reusable on login.
+    m_curDeviceDN.clear();
+    m_cloud_mqtt_user.clear();
+    if (m_cloud_mqtt) m_cloud_mqtt->SetTarget({}, {});
+}
+
 void PrinterMgrView::destoryMqtt()
 {
     m_cloud_mqtt_timer.Stop();
@@ -430,9 +439,7 @@ void PrinterMgrView::initMqtt()
     // Capture credentials only on the UI thread; workers never read GUI_App.
     const auto& user = wxGetApp().get_user();
     if (!user.bLogin || user.userId.empty() || user.token.empty()) {
-        m_curDeviceDN.clear();
-        m_cloud_mqtt_user.clear();
-        m_cloud_mqtt->SetTarget({}, {});
+        clearMqttTarget();
         return;
     }
     if (!m_cloud_mqtt_user.empty() && m_cloud_mqtt_user != user.userId)
@@ -1263,6 +1270,9 @@ void PrinterMgrView::OnScriptMessage(wxWebViewEvent& evt)
             commandJson["command"] = "send_print_cmd";
             commandJson["data"] = j["data"].dump(-1, ' ', true);
             ExecuteScriptCommand(RemotePrint::Utils::url_encode(commandJson.dump(-1, ' ', true)));
+        }else if (strCmd == "download_device_log")
+        {
+            startDeviceLogDownload(j);
         }else if(strCmd == "down_files")
         {
             std::string address = j.value("address", "");
@@ -1793,6 +1803,121 @@ std::string getFileNameFromURL(const std::string& url) {
     return fileName;
 }
 
+void PrinterMgrView::startDeviceLogDownload(const nlohmann::json& request)
+{
+    const DeviceWebViewHandle weak_browser = make_device_webview_handle(m_browser);
+    const std::string request_id = json_string_value(request, "requestId");
+    const std::string url = json_string_value(request, "url");
+    const std::string filename = filterInvalidFileNameChars(json_string_value(request, "name"));
+    const auto terminal_sent = std::make_shared<std::atomic<bool>>(false);
+    auto send_result = [weak_browser, request_id, terminal_sent](
+                           const std::string& status, const std::string& error_code,
+                           unsigned status_code, const std::string& path) {
+        if (terminal_sent->exchange(true, std::memory_order_acq_rel))
+            return;
+        post_device_webview_command(weak_browser, "device_log_download_result", {
+            {"requestId", request_id}, {"status", status}, {"errorCode", error_code},
+            {"statusCode", status_code}, {"path", path}
+        });
+    };
+    auto send_progress = [weak_browser, request_id, terminal_sent](int progress) {
+        if (terminal_sent->load(std::memory_order_acquire))
+            return;
+        post_device_webview_command(weak_browser, "device_log_download_progress", {
+            {"requestId", request_id}, {"progress", progress}
+        });
+    };
+
+    if (request_id.empty() || filename.empty() || filename == "." || filename == ".." ||
+        (!boost::algorithm::istarts_with(url, "http://") && !boost::algorithm::istarts_with(url, "https://"))) {
+        send_result("failed", "invalid_request", 0, "");
+        return;
+    }
+    wxDirDialog dialog(this, _L("Please Select"), "", wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+    if (dialog.ShowModal() != wxID_OK) {
+        send_result("cancelled", "", 0, "");
+        return;
+    }
+    const fs::path target_path = into_path(dialog.GetPath()) / into_path(from_u8(filename));
+    const std::string saved_path = into_u8(dialog.GetPath()) + "/" + filename;
+    if (fs::exists(target_path)) {
+        MessageDialog overwrite_dialog(this,
+            wxString::Format(_L("A file exists with the same name: %s, do you want to override it."), from_u8(filename)),
+            _L("Overwrite file"), wxYES_NO | wxNO_DEFAULT);
+        if (overwrite_dialog.ShowModal() != wxID_YES) {
+            send_result("cancelled", "", 0, "");
+            return;
+        }
+    }
+
+    send_progress(0);
+    // Only the lifetime-checked webview handle crosses into the worker thread.
+    // Transfer progress never reports success; the result follows file close/rename.
+    boost::thread download_thread = Slic3r::create_thread([url, target_path, saved_path, request_id, send_progress, send_result] {
+        fs::path tmp_path = target_path;
+        tmp_path += "." + filterInvalidFileNameChars(request_id) + ".download";
+        auto remove_partial = [&tmp_path] {
+            boost::system::error_code ignored;
+            fs::remove(tmp_path, ignored);
+        };
+        try {
+            auto http = Http::get(url);
+            RemotePrint::LanPrinterProxy::apply(http);
+            http.timeout_max(600);
+            if (boost::algorithm::istarts_with(url, "https://")) {
+                http.ca_file(Slic3r::resources_dir() + "/cert/ca.crt")
+                    .ssl_verify_peer(true).ssl_verify_host(false).ssl_ignore_certificate_time(true);
+            }
+            int last_percent = -1;
+            http.on_progress([&last_percent, send_progress](Http::Progress progress, bool&) {
+                if (progress.dltotal <= 0)
+                    return;
+                const int percent = static_cast<int>(std::max(0.0, std::min(99.0,
+                    static_cast<double>(progress.dlnow) * 100.0 / static_cast<double>(progress.dltotal))));
+                if (percent != last_percent) {
+                    last_percent = percent;
+                    send_progress(percent);
+                }
+            }).on_error([send_result](std::string, std::string error, unsigned status) {
+                BOOST_LOG_TRIVIAL(error) << "Log download failed: HTTP " << status << ", " << error;
+                send_result("failed", status ? "http_error" : "network_error", status, "");
+            }).on_complete([tmp_path, target_path, saved_path, send_result, remove_partial](std::string body, unsigned status) {
+                if (status != 200) {
+                    send_result("failed", "http_error", status, "");
+                    return;
+                }
+                try {
+                    fs::fstream file(tmp_path, std::ios::out | std::ios::binary | std::ios::trunc);
+                    if (!file.is_open()) {
+                        send_result("failed", "file_write_failed", status, "");
+                        return;
+                    }
+                    file.write(body.data(), static_cast<std::streamsize>(body.size()));
+                    file.close();
+                    if (file.fail()) {
+                        remove_partial();
+                        send_result("failed", "file_write_failed", status, "");
+                        return;
+                    }
+                    if (fs::exists(target_path))
+                        fs::remove(target_path);
+                    fs::rename(tmp_path, target_path);
+                    send_result("success", "", status, saved_path);
+                } catch (const std::exception& error) {
+                    remove_partial();
+                    BOOST_LOG_TRIVIAL(error) << "Saving log archive failed: " << error.what();
+                    send_result("failed", "file_write_failed", status, "");
+                }
+            }).perform_sync();
+        } catch (const std::exception& error) {
+            remove_partial();
+            BOOST_LOG_TRIVIAL(error) << "Log download failed: " << error.what();
+            send_result("failed", "download_failed", 0, "");
+        }
+    });
+    download_thread.detach();
+}
+
 void PrinterMgrView::down_files(const std::string& address, bool secureConnection, const std::vector<DownloadItem>& download_items, std::string savePath, std::string path_type )
 {
         boost::thread import_thread = Slic3r::create_thread([savePath, address, secureConnection, download_items, this] {
@@ -1809,6 +1934,7 @@ void PrinterMgrView::down_files(const std::string& address, bool secureConnectio
                 auto filesize = 0;
                 bool size_limit = false;
                 auto http = Http::get(download_url.ToStdString());
+                RemotePrint::LanPrinterProxy::apply(http);
                 if (secureConnection) {
                     http.ca_file(Slic3r::resources_dir() + "/cert/ca.crt")
                         .ssl_verify_peer(true)
@@ -1899,6 +2025,7 @@ void PrinterMgrView::down_file(std::string download_info, std::string filename, 
         auto filesize = 0;
         bool size_limit = false;
         auto http = Http::get(download_url.ToStdString());
+        RemotePrint::LanPrinterProxy::apply(http);
 
         http.on_progress([filesize, size_limit, this](Http::Progress progress, bool& cancel) {
                 if (progress.dltotal != 0) {
@@ -2081,6 +2208,7 @@ void PrinterMgrView::correct_device()
 
                 std::string url = (boost::format("http://%1%/info") % item.machineIp).str();
                 Slic3r::Http http_url = Slic3r::Http::get(url);    
+                RemotePrint::LanPrinterProxy::apply(http_url);
                 http_url.timeout_connect(1)
                 .timeout_max(5)
                 .on_complete(
@@ -2928,6 +3056,7 @@ int PrinterMgrView::getFileListFromLanDevice(const std::string strIp)
 
         std::string ftpUrl = "ftp://" + strIp + "/mmcblk0p1/creality/gztemp/";
         curl_easy_setopt(curl, CURLOPT_URL, ftpUrl.c_str());
+        curl_easy_setopt(curl, CURLOPT_NOPROXY, RemotePrint::LanPrinterProxy::no_proxy_list());
         curl_easy_setopt(curl, CURLOPT_USERPWD, "anonymous:");
         curl_easy_setopt(curl, CURLOPT_USE_SSL, CURLUSESSL_NONE);
 
@@ -3043,6 +3172,7 @@ int PrinterMgrView::deleteFileListFromLanDevice(const std::string strIp, const s
 
     std::string fullPath = "ftp://" + strIp + "/mmcblk0p1/creality/gztemp/";
     curl_easy_setopt(curl, CURLOPT_URL, fullPath.c_str());
+    curl_easy_setopt(curl, CURLOPT_NOPROXY, RemotePrint::LanPrinterProxy::no_proxy_list());
 
     std::string deleteCmd = "DELE /mmcblk0p1/creality/gztemp/" + strName;
     struct curl_slist *CMDlist = nullptr;
