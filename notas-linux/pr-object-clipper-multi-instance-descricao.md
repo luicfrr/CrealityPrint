@@ -17,7 +17,7 @@ Selecting the row selects every instance of the object. The gizmo data is update
 
 ## Fix
 
-`ObjectClipper::on_update()` updates `m_active_inst_bb_radius` only when there is an active instance and otherwise keeps the previous radius, as `InstancesHider` already does. The tool closes right after, so the kept radius is not used to draw anything.
+`ObjectClipper::on_update()` updates `m_active_inst_bb_radius` only when there is an active instance and otherwise keeps the previous radius, as `InstancesHider` already does.
 
 OrcaSlicer fixed the same crash the same way in OrcaSlicer/OrcaSlicer@10d655725 (OrcaSlicer#18545). The fix is adapted from that commit.
 

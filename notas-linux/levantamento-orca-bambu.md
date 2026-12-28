@@ -2,6 +2,17 @@
 
 Feito em 2026-12-28 sobre o `master` do OrcaSlicer (até `9ecc3aa7b`), o do BambuStudio (até `9d78c04ef`) e o CrealityPrint v7.3.4.
 
+## Situação (2026-12-28)
+
+- `97e2d0a6e` (vista congelada): a Creality já incluiu a mesma correção na sincronização `release-261230` (1db0d647). Na `linux-dev` entrou como backport (c0e9c8f8) até a `linux-dev` receber essa sincronização.
+- wxWidgets `89844cb1f`: Flatpak da `linux-dev` atualizado (f5bc1135). O nosso patch do wxGLCanvas se aplica sem mudanças.
+- `9d208fe9e`: branch `fix/object-list-exit-crash`, descrição `pr-object-list-exit-crash-descricao.md`.
+- `10d655725`: branch `fix/object-clipper-multi-instance`, descrição `pr-object-clipper-multi-instance-descricao.md`.
+- `2d431a960`: branch `fix/combine-infill-above-raft`, descrição `pr-combine-infill-above-raft-descricao.md`.
+- `a03e31fd6`: não se aplica ao Linux (só Windows, ao descarregar a DLL).
+- `ac6360fc8`: o problema descrito é do macOS; fica para depois.
+- `36fb9905e`: a CrealityPrint ainda não tem o `_set_shown_canvas_current()` do Orca (`42009cf385`); fica para depois, se a pré-visualização travar depois de mudar uma configuração.
+
 ## Base do CrealityPrint 7
 
 Comparando as opções de fatiamento (`PrintConfig.cpp`), o CrealityPrint 7.3.4 fica entre o Orca 2.2 e o 2.3, ou seja, começo de 2025. Ele também trouxe partes do Bambu Studio para várias extrusoras (`extruder_variant`, `nozzle_flush_dataset`...). Desde o Orca 2.3.0 (2025-03-18) há cerca de 8300 commits no Orca.
