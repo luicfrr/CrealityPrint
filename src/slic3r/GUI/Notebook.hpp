@@ -415,16 +415,29 @@ protected:
             page->SetSize(GetPageRect());
     }
 
+    virtual int DoSetSelection(size_t n, int flags = 0) override
+    {
+        m_target_page = GetPage(n);
+        const int ret = wxBookCtrlBase::DoSetSelection(n, flags);
+        m_target_page = nullptr;
+        return ret;
+    }
+
     virtual void DoShowPage(wxWindow * page, bool show) override
     {
         if (show)
             page->ShowWithEffect(m_showEffect, m_showTimeout);
-        else
+        // Tabs may share one page window (Prepare and Preview are both the Plater). Hiding it just to show it
+        // again unmaps and remaps its OpenGL canvases, which on GNOME Wayland can leave a frozen copy of the
+        // 3D view over the window.
+        else if (page != m_target_page)
             page->HideWithEffect(m_hideEffect, m_hideTimeout);
     }
 
 private:
     void Init();
+
+    wxWindow* m_target_page{nullptr}; // the page being selected, which DoShowPage() must not hide
 
     wxShowEffect m_showEffect,
                  m_hideEffect;
