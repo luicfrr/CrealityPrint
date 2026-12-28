@@ -4,11 +4,11 @@
 
 With CMake 4.x, the dependency build stops while configuring Boost 1.84. Boost.Locale calls `source_group(TREE .../include/boost/locale ...)` with a file list that also holds `include/boost/locale.hpp`, which is outside that tree, and CMake 4 rejects that.
 
-v7.3.4 added `deps/Boost/locale-header-group.patch` for this, but `Boost.cmake` only applies it to Flatpak builds. This PR applies that same patch on every platform. Only `deps/Boost/Boost.cmake` changes; the patch file is v7.3.4's, unchanged.
+v7.3.4 added `deps/Boost/locale-header-group.patch` for this, but `Boost.cmake` only applied it to Flatpak builds, and the release-261230 sync (1db0d6476cf7d2d79323806cea806fb04f306c6b) removed the patch altogether, so now no platform gets it. This PR brings the patch back (v7.3.4's file, unchanged) and applies it on every platform in `deps/Boost/Boost.cmake`.
 
 ## Symptom
 
-A dependency build with CMake 4.x outside Flatpak (a plain Linux build, macOS or Windows with a current CMake) fails at the Boost configure step:
+A dependency build with CMake 4.x (Linux, including the Flatpak with a current SDK, macOS or Windows with a current CMake) fails at the Boost configure step:
 
 ```
 CMake Error at libs/locale/CMakeLists.txt:231 (source_group):
@@ -34,15 +34,16 @@ source_group("headers" FILES "include/boost/locale.hpp")
 
 `sources_inc` keeps `include/boost/locale.hpp`, which is not under `include/boost/locale/`, and CMake 4 errors on a `source_group(TREE ...)` file outside the tree. `locale-header-group.patch` widens that tree to `include/boost`.
 
-In v7.3.4 the patch runs only under `elseif (FLATPAK)`. Also, `git apply` run inside a directory that belongs to another git work tree applies paths relative to that work tree's root, so when the deps are built inside a CrealityPrint checkout (`deps/build/...`) it prints `Skipped patch 'libs/locale/CMakeLists.txt'`, exits with 0, and leaves the file as it was.
+In v7.3.4 the patch ran only under `elseif (FLATPAK)`, and since the release-261230 sync it doesn't run at all. Also, in v7.3.4 `git apply` run inside a directory that belongs to another git work tree applies paths relative to that work tree's root, so when the deps are built inside a CrealityPrint checkout (`deps/build/...`) it prints `Skipped patch 'libs/locale/CMakeLists.txt'`, exits with 0, and leaves the file as it was.
 
 ## Fix
 
 In `deps/Boost/Boost.cmake`:
 
+- `deps/Boost/locale-header-group.patch` is back, unchanged from v7.3.4.
 - The Boost `PATCH_COMMAND` is now `git init && git apply locale-header-group.patch` on every platform. `git init` makes the Boost source its own work tree, as the Assimp, TBB, ImatiSTL and other deps already do before their patches.
 - On macOS the existing zstd patch runs after it, as a second `COMMAND` of the same `PATCH_COMMAND`, and `DEPENDS dep_zstd` is kept.
-- The `elseif (FLATPAK)` branch is removed, since the patch now runs everywhere.
+- The new MSVC options (`_boost_msvc_args`) from the release-261230 sync are kept as they are.
 
 The patch only changes how the Boost.Locale headers are grouped in IDE projects, not what is compiled.
 
