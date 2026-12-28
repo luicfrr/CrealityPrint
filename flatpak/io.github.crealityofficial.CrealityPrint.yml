@@ -177,6 +177,13 @@ modules:
         # (losing the pointer could disconnect and close the app). No tag: the
         # commit is past orca-3.3.2 and on no tag of its own.
         commit: 89844cb1f80b17a5916d5274cd88317cac3e2a3c
+      # The patches deps/wxWidgets/wxWidgets.cmake applies on Linux, which this
+      # separate module doesn't run. The app needs the first one to build
+      # (HoverBorderIcon.cpp calls wxGTKGetTextScaleFactorForDIP()).
+      - type: patch
+        path: ../deps/wxWidgets/0004-gtk-fromdip-apply-text-scaling-factor.patch
+      - type: patch
+        path: ../deps/wxWidgets/0005-gtk-wayland-sync-gl-context.patch
       # The OpenGL view stays where it was when a panel above or beside it moves.
       - type: patch
         path: patches/0002-wxGLCanvas-follow-ancestor-moves-on-Wayland.patch
@@ -242,6 +249,12 @@ modules:
         url: https://github.com/USCiLab/cereal/archive/refs/tags/v1.3.0.zip
         dest: external-packages/Cereal
         sha256: 71642cb54658e98c8f07a0f0d08bf9766f1c3771496936f6014169d3726d9657
+
+      # Expat for SDKs older than 2.7.0
+      - type: file
+        url: https://github.com/libexpat/libexpat/releases/download/R_2_10_0/expat-2.10.0.tar.gz
+        dest: external-packages/EXPAT
+        sha256: 5466a341f9c692ef7a958a6881311be597f8e1ce345984cf78414f54793dea4c
 
       # CGAL
       - type: file
