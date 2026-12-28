@@ -8,7 +8,7 @@ v7.3.4 added `deps/Boost/locale-header-group.patch` for this, but `Boost.cmake` 
 
 ## Symptom
 
-A dependency build with CMake 4.x (Linux, including the Flatpak with a current SDK, macOS or Windows with a current CMake) fails at the Boost configure step:
+A dependency build with CMake 4.x (Linux, including this repository's Flatpak, whose GNOME 50 SDK ships CMake 4, or macOS and Windows with a current CMake) fails at the Boost configure step:
 
 ```
 CMake Error at libs/locale/CMakeLists.txt:231 (source_group):
