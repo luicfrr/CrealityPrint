@@ -4,7 +4,7 @@ Feito em 2026-12-28 sobre o `master` do OrcaSlicer (até `9ecc3aa7b`), o do Bamb
 
 ## Situação (2026-12-28)
 
-- `97e2d0a6e` (vista congelada): a Creality já incluiu a mesma correção na sincronização `release-261230` (1db0d647). Na `linux-dev` entrou como backport (c0e9c8f8) até a `linux-dev` receber essa sincronização.
+- `97e2d0a6e` (vista congelada): a Creality já incluiu a mesma correção na sincronização `release-261230` (1db0d647). A `linux-dev` recebeu essa sincronização (0fa07fb1), que substituiu o backport c0e9c8f8.
 - wxWidgets `89844cb1f`: Flatpak da `linux-dev` atualizado (f5bc1135). O nosso patch do wxGLCanvas se aplica sem mudanças.
 - `9d208fe9e`: branch `fix/object-list-exit-crash`, descrição `pr-object-list-exit-crash-descricao.md`.
 - `10d655725`: branch `fix/object-clipper-multi-instance`, descrição `pr-object-clipper-multi-instance-descricao.md`.
