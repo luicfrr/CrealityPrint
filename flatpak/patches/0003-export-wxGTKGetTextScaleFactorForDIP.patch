@@ -1,0 +1,20 @@
+Export wxGTKGetTextScaleFactorForDIP() from the shared wxWidgets library.
+
+deps/wxWidgets/0004-gtk-fromdip-apply-text-scaling-factor.patch declares the
+function without WXDLLIMPEXP_CORE. The Flatpak builds wxWidgets as shared
+libraries with hidden visibility, so the function stays internal to
+libwx_gtk3u_core and the app (HoverBorderIcon.cpp) fails to link against it.
+The static wxWidgets of deps/ does not need this.
+
+
+--- a/include/wx/window.h
++++ b/include/wx/window.h
+@@ -177,7 +177,7 @@
+ 
+ // CrealityPrint: GTK text scale factor used by FromDIP (GitHub #440/#516/#589);
+ // implemented in src/gtk/window.cpp.
+-extern double wxGTKGetTextScaleFactorForDIP();
++extern WXDLLIMPEXP_CORE double wxGTKGetTextScaleFactorForDIP();
+ 
+ class WXDLLIMPEXP_CORE wxWindowBase : public wxEvtHandler
+ {
