@@ -182,6 +182,9 @@ modules:
       # (HoverBorderIcon.cpp calls wxGTKGetTextScaleFactorForDIP()).
       - type: patch
         path: ../deps/wxWidgets/0004-gtk-fromdip-apply-text-scaling-factor.patch
+      # Exports the function 0004 adds, which the app calls, from the shared library built here.
+      - type: patch
+        path: patches/0003-export-wxGTKGetTextScaleFactorForDIP.patch
       - type: patch
         path: ../deps/wxWidgets/0005-gtk-wayland-sync-gl-context.patch
       # The OpenGL view stays where it was when a panel above or beside it moves.
