@@ -16,6 +16,6 @@ One file changes: `src/slic3r/GUI/ObjectDataViewModel.cpp` (+4).
 
 ## Testing
 
-Tested on Linux (Fedora, GNOME on Wayland, Flatpak): after pasting an object with several parts, dragging it off the plate and back onto it, each part can be selected again in the object list.
+Tested on Linux (Fedora, GNOME on Wayland, Flatpak).
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -20,6 +20,6 @@ Unchecked, which is the default, nothing changes.
 
 ## Testing
 
-Tested on Linux (Fedora, GNOME on Wayland, Flatpak) with a build that also has #706: moving and rotating an object and a part turned 45 degrees, with the option on and off. This branch leaves out the #706 grabber distance, so it can be merged on its own. If #706 is merged first, its `grabber_len()` applies to `local_center[i]` in `on_render()`.
+Tested on Linux (Fedora, GNOME on Wayland, Flatpak), in a build that also has #706. This branch leaves out the #706 grabber distance, so it can be merged on its own. If #706 is merged first, its `grabber_len()` applies to `local_center[i]` in `on_render()`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

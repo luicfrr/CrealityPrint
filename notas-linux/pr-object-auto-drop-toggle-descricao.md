@@ -14,6 +14,6 @@ Four files change: `GUI_Factories.cpp/.hpp` and `GUI_ObjectList.cpp/.hpp` (+69).
 
 ## Testing
 
-Tested on Linux (Fedora, GNOME on Wayland, Flatpak): after "Split to objects" with Auto-Drop turned off, the new item shows unchecked; checking it drops the objects to the bed, and undo restores them.
+Tested on Linux (Fedora, GNOME on Wayland, Flatpak).
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
