@@ -6,6 +6,10 @@ Fixes #480. With **Print sequence: By object**, the toolhead can hit an object t
 
 This PR keeps those moves about 1 mm above the tallest finished object, and only goes back down once the nozzle is over the object being printed. The change is in the slicer, so it needs no profile edits: it covers every preset whose filament change uses `z_after_toolchange`, and saved projects once they are sliced again.
 
+The path across the bed is the same before and after; what changes is its height:
+
+![Toolhead moves before and after](https://raw.githubusercontent.com/luicfrr/CrealityPrint/d574be45ce3b923a05bab3c732ddb7310b78e2e7/notas-linux/pr-by-object-clearance/paths.png)
+
 ## Root cause
 
 - **K2 series:** `change_filament_gcode` lifts to `max_layer_z + 0.8`, then goes back down with `G1 Z{z_after_toolchange}` *before* the `T` command. The cut, the purge and the way back happen at print height. weltonrodrigo traced this in #480, and it is also reported as OrcaSlicer/OrcaSlicer#17877.
