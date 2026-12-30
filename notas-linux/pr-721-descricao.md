@@ -55,7 +55,7 @@ The printed objects do not change: the extrusion moves and their heights are ide
 To reproduce it, the test projects and the script are [here](https://github.com/luicfrr/CrealityPrint/tree/5d92f5d8ff271ef0913d3f3da55f72ca10b2e668/notas-linux/pr-by-object-clearance):
 
 ```bash
-CrealityPrint --cli --slice 0 --need-gcode-file --outputdir out k2pro.3mf
+CrealityPrint --cli --allow-newer-file --slice 0 --need-gcode-file --outputdir out k2pro.3mf
 python3 check.py out/plate_1.gcode
 ```
 
