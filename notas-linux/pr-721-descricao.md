@@ -6,10 +6,6 @@ Fixes #480. With **Print sequence: By object**, the toolhead can hit an object t
 
 This PR keeps those moves about 1 mm above the tallest finished object, and only goes back down once the nozzle is over the object being printed. The change is in the slicer, so it needs no profile edits: it covers every preset whose filament change uses `z_after_toolchange`, and saved projects once they are sliced again.
 
-The path across the bed is the same before and after; what changes is its height:
-
-![Before and after](https://raw.githubusercontent.com/luicfrr/CrealityPrint/d574be45ce3b923a05bab3c732ddb7310b78e2e7/notas-linux/pr-by-object-clearance/paths.png)
-
 ## Root cause
 
 - **K2 series:** `change_filament_gcode` lifts to `max_layer_z + 0.8`, then goes back down with `G1 Z{z_after_toolchange}` *before* the `T` command. The cut, the purge and the way back happen at print height. weltonrodrigo traced this in #480, and it is also reported as OrcaSlicer/OrcaSlicer#17877.
@@ -36,7 +32,7 @@ I sliced the same three-object plate with the current sources (release-261230 sy
 | SPARKX i7 0.4 | 5.4 / 10.4 mm | 21.4 / 21.4 mm | 2 → 0 |
 | Creality Hi 0.4 | 5.0 / 10.0 mm | 21.0 / 21.0 mm | 1 → 0 |
 
-![Nozzle height during the filament change](https://raw.githubusercontent.com/luicfrr/CrealityPrint/d574be45ce3b923a05bab3c732ddb7310b78e2e7/notas-linux/pr-by-object-clearance/height.png)
+![Nozzle height during the filament change](https://raw.githubusercontent.com/luicfrr/CrealityPrint/5d92f5d8ff271ef0913d3f3da55f72ca10b2e668/notas-linux/pr-by-object-clearance/height.png)
 
 K2 Pro, first colour change, before and after:
 
@@ -52,7 +48,7 @@ K2 Pro, first colour change, before and after:
 
 The printed objects do not change: the extrusion moves and their heights are identical before and after on the three printers. A by-layer print of the same plate on the i7 gives the same G-code, except for the random UUID in the header.
 
-To reproduce it, the test projects and the script are [here](https://github.com/luicfrr/CrealityPrint/tree/d574be45ce3b923a05bab3c732ddb7310b78e2e7/notas-linux/pr-by-object-clearance):
+To reproduce it, the test projects and the script are [here](https://github.com/luicfrr/CrealityPrint/tree/5d92f5d8ff271ef0913d3f3da55f72ca10b2e668/notas-linux/pr-by-object-clearance):
 
 ```bash
 CrealityPrint --cli --slice 0 --need-gcode-file --outputdir out k2pro.3mf
