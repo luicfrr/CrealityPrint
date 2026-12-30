@@ -20,6 +20,7 @@ Este branch (`linux-dev`) parte de `fix/linux-gnome-and-project-presets`, o bran
 | [`pr-692-descricao.md`](pr-692-descricao.md) | Descrição do PR 692 (diálogo Pass 2 da calibração de fluxo sem os botões no GTK) |
 | [`pr-705-descricao.md`](pr-705-descricao.md) | Descrição do PR 705 (vírgula como separador decimal nos campos numéricos do ImGui) |
 | [`pr-706-descricao.md`](pr-706-descricao.md) | Descrição do PR 706 (puxadores de mover e cortar fora da tela com zoom) |
+| [`pr-721-descricao.md`](pr-721-descricao.md) | Descrição do PR 721 (cabeçote batendo em objetos prontos no modo "por objeto", issue 480); provas em [`pr-by-object-clearance/`](pr-by-object-clearance/) |
 | [`crashes-lista-objetos-e-backup.md`](crashes-lista-objetos-e-backup.md) | Crash da lista de objetos ("Assemble"/apagar), crash ao fechar (backup) e build com CMake 4.5: causa, correção e o que falta testar |
 | [`../flatpak/build-fedora.sh`](../flatpak/build-fedora.sh) | Gera o Flatpak no Fedora sem sudo |
 | `../resources/printers/version.txt` | Versão dos perfis; o `.gitignore` do projeto o deixa de fora, e sem ele o app fechava ao abrir |
